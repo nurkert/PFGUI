@@ -1,0 +1,43 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    permissions:
+      contents: write # to publish the release
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Test
+        run: make test
+
+      - name: Build app
+        run: make app
+
+      - name: Package
+        run: ditto -c -k --keepParent build/PFGUI.app PFGUI.zip
+
+      # Publishes a release for the version in Info.plist, once. To release a new
+      # version, raise CFBundleShortVersionString and push to main.
+      - name: Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists, nothing to publish."
+            exit 0
+          fi
+          gh release create "v$VERSION" PFGUI.zip \
+            --target "$GITHUB_SHA" \
+            --title "PFGUI $VERSION" \
+            --notes-file docs/release-notes.md
