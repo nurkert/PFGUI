@@ -104,8 +104,11 @@ public enum Generator {
         }
     }
 
+    /// Makes a name safe to write as a pf comment. A backslash at the end of a line
+    /// would join the next line to the comment and silently drop that rule.
     private static func comment(_ text: String) -> String {
         text.components(separatedBy: .newlines).joined(separator: " ")
+            .replacingOccurrences(of: "\\", with: "/")
             .trimmingCharacters(in: .whitespaces)
     }
 }

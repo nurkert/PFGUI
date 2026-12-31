@@ -98,3 +98,54 @@ public struct FirewallConfig: Codable, Equatable, Sendable {
 
     public init() {}
 }
+
+// Decoding fills in defaults for anything missing, so files written by an older
+// version of the app, or edited by hand, still load.
+
+public extension Rule {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? id
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
+        name = try values.decodeIfPresent(String.self, forKey: .name) ?? name
+        action = try values.decodeIfPresent(RuleAction.self, forKey: .action) ?? action
+        direction = try values.decodeIfPresent(Direction.self, forKey: .direction) ?? direction
+        proto = try values.decodeIfPresent(NetProtocol.self, forKey: .proto) ?? proto
+        source = try values.decodeIfPresent(Endpoint.self, forKey: .source) ?? source
+        destination = try values.decodeIfPresent(Endpoint.self, forKey: .destination) ?? destination
+        ports = try values.decodeIfPresent(String.self, forKey: .ports) ?? ports
+        interface = try values.decodeIfPresent(String.self, forKey: .interface) ?? interface
+    }
+}
+
+public extension AddressTable {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
+            name: try values.decode(String.self, forKey: .name),
+            addresses: try values.decodeIfPresent([String].self, forKey: .addresses) ?? [])
+    }
+}
+
+public extension FirewallConfig {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        rules = try values.decodeIfPresent([Rule].self, forKey: .rules) ?? rules
+        tables = try values.decodeIfPresent([AddressTable].self, forKey: .tables) ?? tables
+        blockIncomingByDefault = try values.decodeIfPresent(Bool.self, forKey: .blockIncomingByDefault) ?? blockIncomingByDefault
+        blockOutgoingByDefault = try values.decodeIfPresent(Bool.self, forKey: .blockOutgoingByDefault) ?? blockOutgoingByDefault
+        keepEssentials = try values.decodeIfPresent(Bool.self, forKey: .keepEssentials) ?? keepEssentials
+        stealth = try values.decodeIfPresent(Bool.self, forKey: .stealth) ?? stealth
+    }
+
+    /// True if outgoing connections are blocked and no rule lets any of them through,
+    /// which leaves this Mac without network access.
+    var blocksAllOutgoing: Bool {
+        blockOutgoingByDefault && !rules.contains {
+            $0.enabled && $0.action == .pass && $0.direction != .incoming && $0.problems(tables: tables).isEmpty
+        }
+    }
+}

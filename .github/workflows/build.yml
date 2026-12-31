@@ -9,6 +9,16 @@ permissions:
   contents: read
 
 jobs:
+  # Loads a test rule into the real firewall of the runner, checks that pf enforces
+  # it, and removes it again. See docs/testing.md.
+  firewall:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Self-test against the real firewall
+        run: make selftest
+
   build:
     runs-on: macos-26
     permissions:

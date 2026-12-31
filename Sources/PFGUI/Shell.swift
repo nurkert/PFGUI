@@ -45,8 +45,7 @@ enum Privileged {
 
     /// Throws `CancellationError` if the user dismisses the password dialog.
     static func run(_ script: String, prompt: String) async throws -> String {
-        let source = "do shell script \(quoted(script)) with prompt \(quoted(prompt)) with administrator privileges"
-        let result = await Shell.run("/usr/bin/osascript", ["-e", source])
+        let result = await Shell.run("/usr/bin/osascript", ["-e", appleScript(for: script, prompt: prompt)])
         if result.status == 0 {
             return result.output.replacingOccurrences(of: "\r", with: "\n")
         }
@@ -57,6 +56,11 @@ enum Privileged {
             message = String(message[range.upperBound...])
         }
         throw Failure(message: message.isEmpty ? "The command failed." : message)
+    }
+
+    /// The AppleScript that runs a shell script, as root unless `asAdmin` is false.
+    static func appleScript(for script: String, prompt: String, asAdmin: Bool = true) -> String {
+        "do shell script \(quoted(script))" + (asAdmin ? " with prompt \(quoted(prompt)) with administrator privileges" : "")
     }
 
     private static func quoted(_ text: String) -> String {

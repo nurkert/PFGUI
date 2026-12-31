@@ -15,8 +15,15 @@ struct OverviewView: View {
             } header: {
                 Text("When no rule matches")
             } footer: {
-                Text("Replies to connections you allowed are always let through.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    if model.config.blocksAllOutgoing {
+                        Label("No rule allows outgoing connections, so this Mac will be offline. Add rules such as “Allow outgoing web” and “Allow outgoing DNS” first.", systemImage: "exclamationmark.triangle.fill")
+                            .symbolRenderingMode(.multicolor)
+                            .foregroundStyle(.primary)
+                    }
+                    Text("Replies to connections you allowed are always let through.")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section("Behavior") {

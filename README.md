@@ -49,12 +49,14 @@ You need the Swift toolchain, either Xcode 26 or the Command Line Tools.
 ```sh
 make app    # builds build/PFGUI.app
 make run    # builds and opens it
-make test   # runs the tests
+make test       # runs the tests
+make selftest   # checks the app against the real firewall of your Mac (asks for your password)
 ```
 
 ## More
 
 - [How it works](docs/how-it-works.md): what the app changes on your Mac and how to remove it by hand
+- [Testing](docs/testing.md): what is checked automatically, and how to check it on your own Mac
 - [Releasing](docs/releasing.md): how a new version gets published
 
 ## License

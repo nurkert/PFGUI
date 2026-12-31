@@ -41,8 +41,13 @@ final class AppModel {
     @ObservationIgnored var undoManager: UndoManager?
     @ObservationIgnored private var syntaxTask: Task<Void, Never>?
 
-    init() {
-        config = Self.load()
+    private let configURL: URL
+
+    init(configURL: URL = AppModel.defaultConfigURL) {
+        self.configURL = configURL
+        let loaded = Self.load(from: configURL)
+        config = loaded.config
+        errorMessage = loaded.problem
         refreshSystemState()
         scheduleSyntaxCheck()
         Task { await loadInterfaces() }
@@ -258,23 +263,27 @@ final class AppModel {
 
     // MARK: Persistence
 
-    private static var configURL: URL {
+    static var defaultConfigURL: URL {
         let folder = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PFGUI", isDirectory: true)
         return folder.appendingPathComponent("config.json")
     }
 
-    private static func load() -> FirewallConfig {
-        guard let data = try? Data(contentsOf: configURL),
-              let config = try? JSONDecoder().decode(FirewallConfig.self, from: data)
-        else { return FirewallConfig() }
-        return config
+    /// Reads the saved rules. A file that cannot be read is never overwritten:
+    /// it is moved aside first, so nothing the user built gets lost.
+    private static func load(from url: URL) -> (config: FirewallConfig, problem: String?) {
+        guard let data = try? Data(contentsOf: url) else { return (FirewallConfig(), nil) }
+        if let config = try? JSONDecoder().decode(FirewallConfig.self, from: data) { return (config, nil) }
+        let backup = url.deletingLastPathComponent().appendingPathComponent("config.unreadable.json")
+        try? FileManager.default.removeItem(at: backup)
+        try? FileManager.default.moveItem(at: url, to: backup)
+        return (FirewallConfig(), "Your saved rules could not be read, so PFGUI starts without rules. The old file was kept as \(backup.path).")
     }
 
     private func save() {
         do {
-            let url = Self.configURL
+            let url = configURL
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Self.encoded(config).write(to: url, options: .atomic)

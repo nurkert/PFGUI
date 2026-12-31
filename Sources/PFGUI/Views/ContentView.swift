@@ -85,7 +85,11 @@ struct ApplyButton: View {
             if model.isBusy {
                 ProgressView().controlSize(.small)
             } else {
-                Text(model.status == .inactive ? "Activate" : "Apply Changes")
+                switch model.status {
+                case .inactive: Text("Activate")
+                case .changed: Text("Apply Changes")
+                case .active: Text("Up to Date")
+                }
             }
         }
         .buttonStyle(.glassProminent)

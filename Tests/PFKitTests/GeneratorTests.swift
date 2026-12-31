@@ -154,6 +154,92 @@ import Testing
         }
     }
 
+    /// Runs the real pfctl parser and returns the rules it understood.
+    static func pfctlParse(_ text: String) throws -> (status: Int32, output: String) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("pfgui-test-\(UUID()).conf")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/sbin/pfctl")
+        process.arguments = ["-nvf", file.path]
+        let pipe = Pipe()
+        process.standardError = pipe
+        process.standardOutput = pipe
+        try process.run()
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return (process.terminationStatus, output)
+    }
+
+    /// No name a user can type may change or remove the rule it belongs to.
+    @Test(arguments: [
+        "ends with a backslash \\", "\\", "quote \" and 'single'", "semi; colon", "$(reboot)", "`id`",
+        "line\nbreak", "tab\there", "# hash", "{ braces }", "<table>", "ümläut 🔥", "trailing space \\ ",
+    ])
+    func namesCannotBreakRules(name: String) throws {
+        var config = FirewallConfig()
+        config.keepEssentials = false
+        config.rules = [Rule(name: name, ports: "4242"), Rule(name: name, action: .block, ports: "4243")]
+        let result = try Self.pfctlParse(Generator.anchorText(for: config))
+        #expect(result.status == 0, "\(result.output)")
+        #expect(result.output.contains("pass in quick proto tcp from any to any port = 4242"), "\(result.output)")
+        #expect(result.output.contains("block drop in quick proto tcp from any to any port = 4243"), "\(result.output)")
+        let rules = result.output.split(separator: "\n").filter { $0.hasPrefix("pass") || $0.hasPrefix("block") }
+        #expect(rules.count == 2, "\(result.output)")
+    }
+
+    /// Input that fails validation must never be accepted as valid, whatever it contains.
+    @Test(arguments: [
+        "1.2.3.4 } pass all #", "any", "1.2.3.4\npass all", "<table>", "$ext_if", "(en0)", "!1.2.3.4", "1.2.3.4/", "/24", " 1.2.3.4",
+    ])
+    func hostileAddressesAreRejected(address: String) {
+        #expect(Validation.addressFamily(of: address) == nil)
+        var config = FirewallConfig()
+        config.rules = [Rule(source: .address(address))]
+        #expect(!config.isValid)
+        config.rules = []
+        config.tables = [AddressTable(name: "t", addresses: [address])]
+        #expect(!config.isValid)
+    }
+
+    @Test(arguments: ["a b", "a>", "a\nb", "", "9a", "a-b", String(repeating: "a", count: 32)])
+    func hostileTableNamesAreRejected(name: String) {
+        var config = FirewallConfig()
+        config.tables = [AddressTable(name: name)]
+        #expect(!config.isValid)
+    }
+
+    @Test(arguments: ["en0 all\npass", "en0;", "en 0", "(en0)", String(repeating: "e", count: 16)])
+    func hostileInterfacesAreRejected(interface: String) {
+        var config = FirewallConfig()
+        config.rules = [Rule(interface: interface)]
+        #expect(!config.isValid)
+    }
+
+    @Test func oldAndPartialFilesStillLoad() throws {
+        let json = #"{"rules":[{"action":"block","ports":"22"},{}],"tables":[{"name":"office"}],"futureSetting":true}"#
+        let config = try JSONDecoder().decode(FirewallConfig.self, from: Data(json.utf8))
+        #expect(config.rules.count == 2)
+        #expect(config.rules[0].action == .block && config.rules[0].ports == "22" && config.rules[0].enabled)
+        #expect(config.rules[0].id != config.rules[1].id)
+        #expect(config.tables.first?.name == "office")
+        #expect(config.keepEssentials && config.stealth && !config.blockIncomingByDefault)
+
+        let roundTrip = try JSONDecoder().decode(FirewallConfig.self, from: JSONEncoder().encode(config))
+        #expect(roundTrip == config)
+    }
+
+    @Test func noticesWhenEverythingOutgoingIsBlocked() {
+        var config = FirewallConfig()
+        #expect(!config.blocksAllOutgoing)
+        config.blockOutgoingByDefault = true
+        #expect(config.blocksAllOutgoing)
+        config.rules = [Rule(ports: "22"), Rule(enabled: false, direction: .outgoing, ports: "443")]
+        #expect(config.blocksAllOutgoing, "incoming and disabled rules do not help")
+        config.rules.append(Rule(direction: .outgoing, ports: "443"))
+        #expect(!config.blocksAllOutgoing)
+    }
+
     @Test func scriptsAreValidShell() throws {
         for script in [SystemScripts.apply(anchorText: "pass all\n"), SystemScripts.deactivate, SystemScripts.inspect, SystemScripts.installStartup, SystemScripts.removeStartup] {
             let process = Process()
